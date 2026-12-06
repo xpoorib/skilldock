@@ -1,0 +1,70 @@
+name: Deploy to VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type DEPLOY to confirm production deployment"
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy (${{ secrets.VPS_HOST }})
+    runs-on: ubuntu-latest
+    environment: production
+    # Fail closed when the operator has not configured the VPS secrets.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.confirm == 'DEPLOY' &&
+      vars.ENVIRONMENT_READY == 'true'
+    steps:
+      - name: Check required secrets are configured
+        run: |
+          missing=0
+          for secret in VPS_HOST VPS_USER VPS_SSH_KEY VPS_DEPLOY_PATH; do
+            if [ -z "${{ secrets[format('{0}', secret)] }}" ]; then
+              echo "::error::Repository secret $secret is not configured"
+              missing=1
+            fi
+          done
+          exit $missing
+      - uses: actions/checkout@v4
+      - name: Set up SSH key (ephemeral, not logged)
+        run: |
+          install -m 600 /dev/null ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      - name: Deploy via docker compose
+        run: |
+          ssh -i ~/.ssh/id_ed25519 "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "
+            set -euo pipefail
+            cd '${{ secrets.VPS_DEPLOY_PATH }}'
+            git pull --ff-only origin main
+            docker compose pull || true
+            docker compose up -d --build
+            docker image prune -f
+          "
+      - name: Healthcheck
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "https://${{ secrets.VPS_HOST }}/healthz" >/dev/null 2>&1; then
+              echo "deployment healthy"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Service did not become healthy within 150s"
+          exit 1
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519

@@ -1,0 +1,39 @@
+{
+  "name": "@skilldock/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SkillDock REST management API: user accounts, personal access tokens and skill management endpoints.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node dist/index.js",
+    "dev": "node --exec tsx src/index.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@skilldock/auth": "workspace:*",
+    "@skilldock/database": "workspace:*",
+    "@skilldock/security": "workspace:*",
+    "@skilldock/skill-manager": "workspace:*",
+    "fastify": "^5.12.8",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

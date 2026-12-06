@@ -1,0 +1,30 @@
+{
+  "name": "@skilldock/github-importer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Secure GitHub importer for SkillDock: repository/subdirectory resolution, SKILL.md discovery, and limit-enforcing file download.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@skilldock/security": "workspace:*",
+    "@skilldock/skill-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

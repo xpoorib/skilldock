@@ -1,0 +1,28 @@
+{
+  "name": "skilldock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Persistent, multi-user AI Agent Skill manager exposed to ChatGPT through a remote MCP server.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xpoorib/skilldock.git"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "test:integration": "pnpm --filter @skilldock/tests test:integration",
+    "db:generate": "pnpm --filter @skilldock/database db:generate",
+    "db:migrate": "pnpm --filter @skilldock/database db:migrate",
+    "db:deploy": "pnpm --filter @skilldock/database db:deploy",
+    "registry:validate": "node scripts/validate-registry.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
