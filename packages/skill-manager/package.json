@@ -1,0 +1,33 @@
+{
+  "name": "@skilldock/skill-manager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Skill management domain service for SkillDock: catalog, install pipeline, activation, updates, uninstall and audit.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@skilldock/database": "workspace:*",
+    "@skilldock/github-importer": "workspace:*",
+    "@skilldock/security": "workspace:*",
+    "@skilldock/skill-core": "workspace:*",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

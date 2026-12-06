@@ -1,0 +1,263 @@
+// SkillDock database schema.
+//
+// Notes:
+// - Prisma 7 keeps the connection URL out of the schema: it is provided to the
+//   CLI through prisma.config.ts and to the client through a pg driver adapter
+//   (see src/client.ts).
+// - Large file payloads are stored in object storage (see src/storage), never
+//   in database rows. SkillFile rows only keep metadata plus a storage key.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Registered SkillDock user account. Identities are always resolved from a
+/// verified bearer token; nothing in the tool/API surface accepts a user id.
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  displayName  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+
+  oauthCodes    OAuthAuthorizationCode[]
+  oauthTokens   OAuthToken[]
+  tokenFamilies OAuthTokenFamily[]
+  patTokens     PersonalAccessToken[]
+  installations UserSkill[]
+  activations   SkillActivation[]
+  auditLogs     AuditLog[]
+}
+
+/// OAuth 2.1 client registered against the SkillDock authorization server.
+/// ChatGPT registers itself through RFC 7591 dynamic client registration.
+model OAuthClient {
+  clientId         String   @id
+  clientSecretHash String?
+  name             String
+  redirectUris     String[]
+  grantTypes       String[]
+  scope            String?
+  isPublic         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  codes          OAuthAuthorizationCode[]
+  tokens         OAuthToken[]
+  tokenFamilies  OAuthTokenFamily[]
+}
+
+/// Short-lived authorization codes (stored hashed). Single use.
+model OAuthAuthorizationCode {
+  id              String    @id @default(uuid()) @db.Uuid
+  codeHash        String    @unique
+  clientId        String
+  userId          String    @db.Uuid
+  redirectUri     String
+  scope           String
+  codeChallenge   String
+  challengeMethod String    @default("S256")
+  resource        String?
+  expiresAt       DateTime
+  consumedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  client OAuthClient         @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user   User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([userId])
+}
+
+/// Groups refresh tokens issued from one authorization grant so that reuse of
+/// a rotated refresh token revokes the whole family.
+model OAuthTokenFamily {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  clientId  String
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client  OAuthClient             @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  tokens  OAuthToken[]
+
+  @@index([userId])
+  @@index([clientId])
+}
+
+/// Refresh tokens issued by the authorization server (stored hashed).
+/// Access tokens are stateless JWTs and are not persisted here.
+model OAuthToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  familyId   String    @db.Uuid
+  tokenHash  String    @unique
+  userId     String    @db.Uuid
+  clientId   String
+  scope      String
+  kind       String    @default("refresh")
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  family OAuthTokenFamily @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client OAuthClient      @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+}
+
+/// Personal access tokens ("skd_...") for CLI / custom MCP clients.
+/// Stored hashed; only the prefix is kept for display.
+model PersonalAccessToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  name       String
+  tokenHash  String    @unique
+  prefix     String
+  scopes     String[]
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Global skill catalog. A Skill is identified by the canonical `name` from
+/// its SKILL.md; every user installs (points at) a specific SkillVersion.
+model Skill {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String
+  license     String?
+  sourceType  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  versions SkillVersion[]
+  source   SkillSource?
+  installs UserSkill[]
+  activations SkillActivation[]
+}
+
+/// Provenance / attribution for a skill (where it came from and how to
+/// re-import it for updates).
+model SkillSource {
+  id           String   @id @default(uuid()) @db.Uuid
+  skillId      String   @unique @db.Uuid
+  type         String
+  repoOwner    String?
+  repoName     String?
+  repoUrl      String?
+  ref          String?
+  subpath      String?
+  registryName String?
+  commitSha    String?
+  updatedAt    DateTime @updatedAt
+
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@index([type])
+}
+
+/// Immutable snapshot of a skill's files at one commit / upload.
+model SkillVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  skillId     String   @db.Uuid
+  version     String?
+  commitSha   String?
+  treeSha     String?
+  fingerprint String
+  fileCount   Int
+  totalBytes  Int
+  createdAt   DateTime @default(now())
+
+  skill Skill      @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  files SkillFile[]
+  installs UserSkill[]
+  activations SkillActivation[]
+
+  @@unique([skillId, fingerprint])
+  @@index([skillId, createdAt])
+}
+
+/// Metadata for one file inside a skill version. Content lives in blob
+/// storage under a content-addressed key (sha256 of the file bytes).
+model SkillFile {
+  id         String  @id @default(uuid()) @db.Uuid
+  versionId  String  @db.Uuid
+  path       String
+  size       Int
+  sha256     String
+  storageKey String
+  isText     Boolean
+
+  version SkillVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, path])
+  @@index([versionId])
+}
+
+/// Join table: which user installed which skill at which version.
+/// Tenant isolation is enforced by always querying with the userId taken
+/// from the verified auth context.
+model UserSkill {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @db.Uuid
+  skillId         String    @db.Uuid
+  versionId       String    @db.Uuid
+  installedVia    String
+  installedAt     DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  lastActivatedAt DateTime?
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill   Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version SkillVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, skillId])
+  @@index([userId])
+}
+
+/// Activation history: every time a user activates a skill in a conversation.
+model SkillActivation {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  skillId     String   @db.Uuid
+  versionId   String   @db.Uuid
+  activatedAt DateTime @default(now())
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill   Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version SkillVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([userId, activatedAt])
+}
+
+/// Security-relevant event log for account and skill mutations.
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  resource  String?
+  detail    Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}

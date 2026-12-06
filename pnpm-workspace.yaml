@@ -1,0 +1,13 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tests"
+
+# Only run postinstall scripts for these packages.
+# Deliberately NOT @prisma/engines: it tries to download engine binaries from
+# binaries.prisma.sh, which is blocked in restricted CI sandboxes. The Prisma 7
+# client uses bundled WASM (query compiler) + pg driver adapter instead.
+onlyBuiltDependencies:
+  - "@embedded-postgres/linux-x64"
+  - "esbuild"
+

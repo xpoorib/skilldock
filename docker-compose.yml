@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-skilldock}
+      POSTGRES_USER: ${POSTGRES_USER:-skilldock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skilldock} -d ${POSTGRES_DB:-skilldock}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Runs prisma migrate deploy once, then exits. The servers wait for it.
+  migrate:
+    build: .
+    image: skilldock-server:latest
+    command: ["node", "apps/mcp-server/dist/migrate.js"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-skilldock}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-skilldock}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mcp-server:
+    build: .
+    image: skilldock-server:latest
+    restart: unless-stopped
+    command: ["node", "apps/mcp-server/dist/index.js"]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env (e.g. https://skills.example.com)}
+      PORT: "8080"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-skilldock}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-skilldock}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-filesystem}
+      STORAGE_ROOT: /data/blobs
+      SKILL_SECURITY_MODE: ${SKILL_SECURITY_MODE:-strict}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:8080:8080"
+
+  api:
+    build: .
+    image: skilldock-server:latest
+    restart: unless-stopped
+    command: ["node", "apps/api/dist/index.js"]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      PORT: "8080"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-skilldock}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-skilldock}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-filesystem}
+      STORAGE_ROOT: /data/blobs
+      SKILL_SECURITY_MODE: ${SKILL_SECURITY_MODE:-strict}
+      SKILL_UPLOAD_MAX_BYTES: ${SKILL_UPLOAD_MAX_BYTES:-8388608}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    volumes:
+      - blobs:/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Reachable only on the docker network / behind the reverse proxy by
+    # default; expose explicitly if you want the REST API public.
+
+volumes:
+  pgdata:
+  blobs:

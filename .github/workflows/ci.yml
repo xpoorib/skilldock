@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "arena/**"]
+  pull_request:
+    branches: [main]
+
+# No secrets in this workflow: everything runs from the repository itself.
+# Any token material lives in explicitly named secrets, never in logs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PNPM_VERSION: 10.34.9
+
+jobs:
+  build:
+    name: Build & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+        run: pnpm --filter @skilldock/database exec prisma generate
+      - name: Build all packages and apps
+        run: pnpm -r build
+      - name: Typecheck apps (strict)
+        run: |
+          pnpm --filter @skilldock/mcp-server exec tsc --noEmit
+          pnpm --filter @skilldock/api exec tsc --noEmit
+
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+        run: pnpm --filter @skilldock/database exec prisma generate
+      - name: Build packages
+        run: pnpm -r build
+      - name: Run package test suites
+        run: |
+          pnpm --filter @skilldock/security test
+          pnpm --filter @skilldock/skill-core test
+          pnpm --filter @skilldock/github-importer test
+          pnpm --filter @skilldock/auth test
+
+  integration:
+    name: Integration & e2e (embedded PostgreSQL + real GitHub)
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+        run: pnpm --filter @skilldock/database exec prisma generate
+      - name: Build
+        run: pnpm -r build
+      - name: Run integration + e2e suites
+        working-directory: tests
+        # GitHub-hosted runners have unrestricted api.github.com access;
+        # real imports and the full OAuth flow run here.
+        run: ./run-tests.sh
+
+  migration-drift:
+    name: Migrations match schema (prisma migrate diff --exit-code)
+    runs-on: ubuntu-latest
+    needs: build
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: skilldock
+          POSTGRES_PASSWORD: skilldock
+          POSTGRES_DB: skilldock_shadow
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skilldock"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply migrations with the CLI
+        working-directory: packages/database
+        env:
+          DATABASE_URL: postgresql://skilldock:skilldock@localhost:5432/skilldock_shadow
+        run: pnpm exec prisma migrate deploy
+      - name: Fail on drift between migrations and schema.prisma
+        working-directory: packages/database
+        env:
+          DATABASE_URL: postgresql://skilldock:skilldock@localhost:5432/skilldock_shadow
+        run: |
+          pnpm exec prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --shadow-database-url postgresql://skilldock:skilldock@localhost:5432/skilldock_shadow \
+            --to-schema-datamodel prisma/schema.prisma \
+            --exit-code
+
+  security:
+    name: Security checks
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Dependency audit (high/critical)
+        run: pnpm audit --prod --audit-level high
+      - name: Secret scan (trufflehog, unstaged + history)
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --only-verified
+      - name: Guard against hardcoded secrets/user-ids in source
+        run: |
+          set -e
+          # Search application source (not tests/docs) for accidental secret
+          # literals. These patterns must never appear in src code.
+          if grep -rInE \
+            "(AUTH_JWT_SECRET|POSTGRES_PASSWORD)\s*[:=]\s*[\"'][^\"']{8,}|skd_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}" \
+            apps/*/src packages/*/src --include='*.ts' --exclude='*.spec.ts'; then
+            echo "::error::Potential hardcoded secret matched the guard pattern"
+            exit 1
+          fi
+          echo "no hardcoded secrets matched"

@@ -1,0 +1,32 @@
+{
+  "name": "@skilldock/auth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Authentication and OAuth 2.1 authorization server logic for SkillDock (users, OAuth clients, authorization codes, refresh rotation, personal access tokens).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@skilldock/security": "workspace:*",
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.3.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

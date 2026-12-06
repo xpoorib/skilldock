@@ -1,0 +1,34 @@
+{
+  "name": "@skilldock/tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Integration and end-to-end tests for SkillDock (real PostgreSQL, real GitHub API, real MCP client).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "sh ./run-tests.sh",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "vitest run --project e2e",
+    "test:watch": "sh ./run-tests.sh --watch"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1185.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@skilldock/auth": "workspace:*",
+    "@skilldock/database": "workspace:*",
+    "@skilldock/github-importer": "workspace:*",
+    "@skilldock/skill-core": "workspace:*",
+    "@skilldock/skill-manager": "workspace:*",
+    "fflate": "^0.8.2",
+    "@skilldock/security": "workspace:*",
+    "jose": "^6.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "embedded-postgres": "19.0.0-beta.20",
+    "pg": "^8.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
